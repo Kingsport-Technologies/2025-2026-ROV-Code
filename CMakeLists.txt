@@ -7,7 +7,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(BUILD_TARGET "TOPEND" CACHE STRING "Which end to build: TOPEND or BOTTOMEND")
 if(BUILD_TARGET STREQUAL "TOPEND")
     set(CMAKE_AUTOMOC ON)
-    find_package(Qt6 COMPONENTS Core Quick Widgets Multimedia MultimediaWidgets REQUIRED)
+    find_package(Qt6 COMPONENTS Core Quick Widgets Multimedia Network MultimediaWidgets REQUIRED)
     find_package(SDL3 REQUIRED)
     find_package(PkgConfig REQUIRED)
 
@@ -42,13 +42,28 @@ if(BUILD_TARGET STREQUAL "TOPEND")
         ${GST_INCLUDE_DIRS}
     )
     target_link_libraries(topend PRIVATE
-        Qt6::Core Qt6::Quick Qt6::Widgets Qt6::Multimedia Qt6::MultimediaWidgets
+        Qt6::Core Qt6::Quick Qt6::Widgets Qt6::Multimedia Qt6::Network Qt6::MultimediaWidgets
         SDL3::SDL3
         ${GST_LIBRARIES}
     )
 
     add_executable(dummy_load
         src/dummy_load.cpp
+    )
+    add_executable(outgoingserver_test
+        src/outgoing_server_test.cpp
+        src/outgoingserver.cpp
+        include/outgoingserver.hpp
+        include/json.hpp
+    )
+    target_link_libraries(outgoingserver_test PRIVATE
+        Qt6::Core Qt6::Quick Qt6::Widgets Qt6::Multimedia Qt6::Network Qt6::MultimediaWidgets
+        SDL3::SDL3
+        ${GST_LIBRARIES}
+    )
+    target_include_directories(outgoingserver_test PRIVATE
+        include/
+        ${GST_INCLUDE_DIRS}
     )
 elseif(BUILD_TARGET STREQUAL "BOTTOMEND")
     # Check that pigpio is installed (built from source)

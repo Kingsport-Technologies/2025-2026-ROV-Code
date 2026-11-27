@@ -5,49 +5,52 @@ outgoingserver::outgoingserver()
     clientSocket = socket(AF_INET, SOCK_STREAM, 0);
     serverAddress.sin_family = AF_INET;
     connected = false;
+    m_socket = new QTcpSocket(this);
     m_server = this;
 }
 
 outgoingserver::~outgoingserver()
 {
-    if(connected)
+    if (connected)
     {
         close(clientSocket);
     }
 }
 
-void outgoingserver::start(const char* ip, int port)
+bool outgoingserver::start(const char *ip, int port)
 {
-    serverAddress.sin_port = htons(port);
-    // correctly convert the textual IP to binary form
-    int ret = inet_pton(AF_INET, ip, &serverAddress.sin_addr);
-    if(ret <= 0) {
-        if(ret == 0)
-            std::cerr << "Invalid address format: " << ip << std::endl;
-        else
-            perror("inet_pton");
-        exit(EXIT_FAILURE);
+    m_socket->abort();
+    m_socket->connectToHost(ip, port);
+    // connectToHost is asynchronous; block until connected or timeout.
+    if (!m_socket->waitForConnected(3000))
+    {
+        qWarning() << "connect to" << ip << port << "failed:" << m_socket->errorString();
+        emit changedConnectionStatus(false);
+        return false;
     }
-
-    if(::connect(clientSocket, (struct sockaddr*)&serverAddress, sizeof(serverAddress)) < 0) {
-        perror("connect");
-        exit(EXIT_FAILURE);
-    }
+    m_socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
     connected = true;
-    std::cout << "connected";
+    std::cout << "connected" << std::endl;
     emit changedConnectionStatus(true);
+    return true;
 }
-void outgoingserver::sendMessage(string content)
+void outgoingserver::sendMessage(QString content)
 {
-    if (!connected) return;
-    const char* message = content.c_str();
-    send(clientSocket, message, strlen(message), MSG_NOSIGNAL);
-    struct tcp_info info;
-    socklen_t len = sizeof(info);
-    if (getsockopt(clientSocket, SOL_TCP, TCP_INFO, &info, &len) == 0) {
-        rtt_ms = info.tcpi_rtt / 1000.0;
-        emit changedPing(rtt_ms);
+    if (!(m_socket->state() == QAbstractSocket::ConnectedState))
+        return;
+    QByteArray data = content.toUtf8();
+    qint64 bytesWritten = m_socket->write(data);
+
+    if (bytesWritten == -1)
+    {
+        qWarning() << "Failed to write to socket:" << m_socket->errorString();
     }
+}
+bool outgoingserver::flush(int timeoutMs)
+{
+    if (m_socket->bytesToWrite() == 0)
+        return true;
+    return m_socket->waitForBytesWritten(timeoutMs);
 }
 void outgoingserver::sendPwmInstructions(int hfl, int hbl, int hfr, int hbr, int vl, int vr)
 {
@@ -60,15 +63,14 @@ void outgoingserver::sendPwmInstructions(int hfl, int hbl, int hfr, int hbr, int
     j["thrusters"]["vl"] = vl;
     j["thrusters"]["vr"] = vr;
 
-    sendMessage(j.dump());
+    sendMessage(QString::fromStdString(j.dump()));
 }
 void outgoingserver::startServer()
 {
-    if(!connected)
+    if (!connected)
     {
-        QSettings* settings = new QSettings("KTech", "2526Dreamer");
+        QSettings *settings = new QSettings("KTech", "2526Dreamer");
         start(settings->value("robot/ip").toString().toLocal8Bit().data(), settings->value("robot/port").toInt());
-
     }
 }
 double outgoingserver::getPing()
@@ -76,7 +78,7 @@ double outgoingserver::getPing()
     return rtt_ms;
 }
 
-outgoingserver* outgoingserver::getoutgoingserver()
+outgoingserver *outgoingserver::getoutgoingserver()
 {
     return m_server;
 }

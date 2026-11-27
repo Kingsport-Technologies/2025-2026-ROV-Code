@@ -210,3 +210,5 @@ __marimo__/
 topend
 dummy
 
+.vscode/c_cpp_properties.json
+.vscode/settings.json
