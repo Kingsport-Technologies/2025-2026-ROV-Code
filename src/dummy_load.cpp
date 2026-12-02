@@ -1,53 +1,51 @@
-#include <iostream>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QByteArray>
+#include <QDebug>
 #include <string>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#include <signal.h>
-#include <cstdlib>
+#include <QCoreApplication>
 
-
-bool connected = false;
-int serverSocket;
-void signal_callback_handler(int signum)
+class Server : public QObject
 {
-    if(signum == 2 and connected)
+    Q_OBJECT
+public:
+    explicit Server(int port, QObject *parent = nullptr) : QObject(parent)
     {
-        close(serverSocket);
-        std::cout << "Socket Successfully Closed" << std::endl;
+        m_port = port;
+        connect(&m_server, &QTcpServer::newConnection, this, &Server::onNewConnection);
+        m_server.listen(QHostAddress::Any, port);
     }
-    exit(signum);
-}
-int main(int argc, char* argv[])
-{
-    signal(SIGINT, signal_callback_handler);
-    if(argc != 2)
+private slots:
+    void onNewConnection()
     {
-        std::cout << "Remeber, the port is a required argument" << std::endl;
+        while (m_server.hasPendingConnections())
+        {
+            QTcpSocket *client = m_server.nextPendingConnection();
+            connect(client, &QTcpSocket::readyRead, this, [client]()
+                    {
+                QByteArray data = client->readAll();
+                qDebug() << "Received from "<< client->peerAddress().toString()  <<" : " << data; });
+            connect(client, &QTcpSocket::disconnected, client, &QObject::deleteLater);
+            connect(client, &QTcpSocket::disconnected, this, [client]()
+                    { qDebug() << client->peerAddress().toString() << " Disconnected"; });
+        }
+    }
+
+private:
+    int m_port;
+    QTcpServer m_server;
+};
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    if (argc < 2)
+    {
+        qCritical() << "usage: dummy_load <port>";
         return 1;
     }
-    int port = std::stoi(argv[1]);
-    serverSocket = socket(AF_INET, SOCK_STREAM, 0);
-    int opt = 1;
-    setsockopt(serverSocket, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
-
-    sockaddr_in serverAddress;
-    serverAddress.sin_family = AF_INET;
-    serverAddress.sin_port = htons(port);
-    serverAddress.sin_addr.s_addr = INADDR_ANY;
-
-    bind(serverSocket, (struct sockaddr*)&serverAddress, sizeof(serverAddress));
-    listen(serverSocket, 5);
-    std::cout << "Listining on " << port << std::endl;
-    int clientSocket = accept(serverSocket, nullptr, nullptr);
-    connected = true;
-    std::cout << "Client Connected";
-    while (true) 
-    {
-        char buffer[1024] = { 0 };
-        recv(clientSocket, buffer, sizeof(buffer), 0);
-        std::cout << buffer << std::endl;
-    }
-
-    return 0;
+    Server server(std::stoi(argv[1]));
+    return app.exec();
 }
+
+#include "dummy_load.moc"

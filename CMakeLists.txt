@@ -5,9 +5,11 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(BUILD_TARGET "TOPEND" CACHE STRING "Which end to build: TOPEND or BOTTOMEND")
-if(BUILD_TARGET STREQUAL "TOPEND")
+option(BUILD_TOPEND_FILES "Build the topend code files" ON)
+option(BUILD_BOTTOMEND_FILES "Build the bottomend code files" OFF)
+if(BUILD_TOPEND_FILES)
     set(CMAKE_AUTOMOC ON)
-    find_package(Qt6 COMPONENTS Core Quick Widgets Multimedia Network MultimediaWidgets REQUIRED)
+    find_package(Qt6 COMPONENTS Core Quick Widgets Multimedia Network MultimediaWidgets Test REQUIRED)
     find_package(SDL3 REQUIRED)
     find_package(PkgConfig REQUIRED)
 
@@ -50,6 +52,9 @@ if(BUILD_TARGET STREQUAL "TOPEND")
     add_executable(dummy_load
         src/dummy_load.cpp
     )
+    target_link_libraries(dummy_load PRIVATE
+        Qt6::Core Qt6::Network
+    )
     add_executable(outgoingserver_test
         src/outgoing_server_test.cpp
         src/outgoingserver.cpp
@@ -65,7 +70,9 @@ if(BUILD_TARGET STREQUAL "TOPEND")
         include/
         ${GST_INCLUDE_DIRS}
     )
-elseif(BUILD_TARGET STREQUAL "BOTTOMEND")
+endif()
+
+if(BUILD_BOTTOMEND_FILES)
     # Check that pigpio is installed (built from source)
     find_library(PIGPIO_LIB pigpio REQUIRED)
     find_program(PIGPIOD_EXECUTABLE pigpiod REQUIRED)
@@ -97,6 +104,13 @@ elseif(BUILD_TARGET STREQUAL "BOTTOMEND")
         ${PIGPIO_LIB}
         
     )
-else()
-    message(FATAL_ERROR "BUILD_TARGET must be TOPEND or BOTTOMEND, got: ${BUILD_TARGET}")
+endif()
+include(CTest)
+if(BUILD_TESTING)
+    if(BUILD_TOPEND_FILES)
+        add_subdirectory(top_tests)
+    endif()
+    if(BUILD_BOTTOMEND_FILES)
+        add_subdirectory(bottom_tests)
+    endif()
 endif()
