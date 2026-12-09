@@ -2,8 +2,6 @@
 
 outgoingserver::outgoingserver()
 {
-    clientSocket = socket(AF_INET, SOCK_STREAM, 0);
-    serverAddress.sin_family = AF_INET;
     connected = false;
     m_socket = new QTcpSocket(this);
     m_server = this;
@@ -13,7 +11,7 @@ outgoingserver::~outgoingserver()
 {
     if (connected)
     {
-        close(clientSocket);
+        m_socket->close();
     }
 }
 

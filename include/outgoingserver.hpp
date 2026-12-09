@@ -1,16 +1,10 @@
 #include <string>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#include <signal.h>
 #include <cstring>
 #include <iostream>
-#include <arpa/inet.h>
 #pragma once
 #include <QObject>
 #include "json.hpp"
 #include <QSettings>
-#include <netinet/tcp.h>
 #include <QTcpSocket>
 
 using json = nlohmann::json;
@@ -36,8 +30,6 @@ signals:
     void changedConnectionStatus(bool status);
 
 private:
-    int clientSocket;
-    sockaddr_in serverAddress;
     bool connected;
     double rtt_ms = 0.0;
     QTcpSocket *m_socket = nullptr;
