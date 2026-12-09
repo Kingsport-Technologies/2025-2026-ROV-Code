@@ -229,6 +229,16 @@ void PwmMath::assign_to_thrusters()
         horiz_back_left = to_thruster_microseconds(a_value);
         horiz_back_right = to_thruster_microseconds(b_value);
     }
+    if (!right_y)
+    {
+        vert_left = 1500;
+        vert_right = 1500;
+    }
+    else
+    {
+        vert_left = to_thruster_microseconds(right_y);
+        vert_right = to_thruster_microseconds(right_y);
+    }
 }
 PwmMath::PwmMath()
 {

@@ -1,0 +1,173 @@
+name: build-windows
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+permissions:
+  contents: read
+
+env:
+  # Match the Qt 6 version you develop against.
+  QT_VERSION: "6.8.*"
+  # Official GStreamer MSVC installer (runtime + development files).
+  GSTREAMER_VERSION: "1.28.9"
+  VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/.vcpkg-cache,readwrite"
+  VCPKG_DISABLE_METRICS: "1"
+
+jobs:
+  build:
+    name: windows-x64 ${{ matrix.build_type }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Debug, Release]
+    env:
+      BUILD_DIR: build-${{ matrix.build_type }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install CMake and Ninja
+        uses: lukka/get-cmake@latest
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtmultimedia
+          cache: true
+
+      - name: MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # GStreamer comes from the official installer, which GStreamer recommends over
+      # vcpkg on Windows. The install is cached per version.
+      - name: Restore GStreamer
+        id: gst-cache
+        uses: actions/cache@v4
+        with:
+          path: C:\gstreamer
+          key: gstreamer-${{ env.GSTREAMER_VERSION }}-msvc-x86_64
+
+      - name: Install GStreamer
+        if: steps.gst-cache.outputs.cache-hit != 'true'
+        run: |
+          $url = "https://gstreamer.freedesktop.org/data/pkg/windows/$env:GSTREAMER_VERSION/msvc/gstreamer-1.0-msvc-x86_64-$env:GSTREAMER_VERSION.exe"
+          Invoke-WebRequest $url -OutFile gst.exe -MaximumRetryCount 5 -RetryIntervalSec 5
+          Start-Process -Wait -FilePath .\gst.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TYPE=devel','/DIR=C:\gstreamer'
+
+      - name: Configure GStreamer environment
+        run: |
+          $pc = Get-ChildItem C:\gstreamer -Recurse -Filter gstreamer-1.0.pc | Select-Object -First 1
+          if (-not $pc) {
+            Get-ChildItem C:\gstreamer -Depth 3 | Select-Object -ExpandProperty FullName
+            throw "gstreamer-1.0.pc not found; check the installer type/layout above"
+          }
+          $root = $pc.Directory.Parent.Parent.FullName
+          $pkgconfig = Join-Path $root 'bin\pkg-config.exe'
+          if (-not (Test-Path $pkgconfig)) { throw "pkg-config.exe not found in $root\bin" }
+          if (-not (Test-Path (Join-Path $root 'bin\gstreamer-1.0-0.dll'))) { throw "GStreamer runtime DLLs missing in $root\bin" }
+          "GSTREAMER_ROOT=$root"                  >> $env:GITHUB_ENV
+          "PKG_CONFIG_EXE=$pkgconfig"             >> $env:GITHUB_ENV
+          "PKG_CONFIG_PATH=$root\lib\pkgconfig"   >> $env:GITHUB_ENV
+          # The CMakeLists links ${GST_LIBRARIES} without link directories, so give MSVC's
+          # linker the GStreamer lib folder through LIB.
+          "LIB=$env:LIB;$root\lib"                >> $env:GITHUB_ENV
+          "$root\bin"                             >> $env:GITHUB_PATH
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: .vcpkg-cache
+          key: vcpkg-x64-windows-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: |
+            vcpkg-x64-windows-
+
+      - name: Create vcpkg cache directory
+        run: New-Item -ItemType Directory -Force .vcpkg-cache | Out-Null
+
+      # vcpkg supplies SDL3 only, using the vcpkg preinstalled on the runner.
+      - name: Configure
+        run: |
+          cmake -S . -B $env:BUILD_DIR -G Ninja `
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" `
+            -DPKG_CONFIG_EXECUTABLE="$env:PKG_CONFIG_EXE" `
+            -DBUILD_TOPEND_FILES=ON `
+            -DBUILD_BOTTOMEND_FILES=OFF `
+            -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build $env:BUILD_DIR --parallel
+
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir $env:BUILD_DIR --output-on-failure --parallel
+
+      - name: Stage package
+        run: |
+          $out = "dist/topend-windows-x64-${{ matrix.build_type }}"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item "$env:BUILD_DIR\topend.exe", "$env:BUILD_DIR\dummy_load.exe" $out
+          # vcpkg copies the DLLs it provides (SDL3) next to the executables.
+          Copy-Item "$env:BUILD_DIR\*.dll" $out -ErrorAction SilentlyContinue
+          $mode = if ('${{ matrix.build_type }}' -eq 'Debug') { '--debug' } else { '--release' }
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" $mode --qmldir resources "$out\topend.exe"
+          Compress-Archive -Path "$out\*" -DestinationPath "$out.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: topend-windows-x64-${{ matrix.build_type }}
+          path: dist/topend-windows-x64-${{ matrix.build_type }}.zip
+          if-no-files-found: error
+          retention-days: ${{ matrix.build_type == 'Debug' && 14 || 90 }}
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.build_type }}
+          path: |
+            ${{ env.BUILD_DIR }}/vcpkg-manifest-install.log
+            ${{ env.BUILD_DIR }}/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ env.BUILD_DIR }}/CMakeFiles/CMakeError.log
+            ${{ env.BUILD_DIR }}/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: topend-windows-x64-Release
+          path: dist
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes

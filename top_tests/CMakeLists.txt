@@ -14,3 +14,8 @@ add_qt_test(tst_outgoing_server
         ${PROJECT_SOURCE_DIR}/src/outgoingserver.cpp
         ${PROJECT_SOURCE_DIR}/include/outgoingserver.hpp
 )
+add_qt_test(tst_pwmmath
+    SOURCES
+        ${PROJECT_SOURCE_DIR}/src/pwmmath.cpp
+        ${PROJECT_SOURCE_DIR}/include/pwmmath.hpp
+)
