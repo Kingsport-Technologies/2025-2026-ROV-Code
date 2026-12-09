@@ -2,9 +2,6 @@
 
 #include <string>
 #include <iostream>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
 #include <chrono>
 #include <thread>
 #include "outgoingserver.hpp"
@@ -25,12 +22,12 @@
 using namespace std;
 using json = nlohmann::json;
 
-int main(int argc, char* argv[])
+int main(int argc, char *argv[])
 {
     // Initializes QApplication and GStreamer
     gst_init(&argc, &argv);
     qputenv("QT_MEDIA_BACKEND", "gstreamer");
-    QApplication app (argc, argv);
+    QApplication app(argc, argv);
     QApplication::setApplicationName("Dreamer Control System");
     QApplication::setApplicationVersion("0.1.0");
     QApplication::setOrganizationName("KTech");
@@ -39,30 +36,30 @@ int main(int argc, char* argv[])
     app.setQuitOnLastWindowClosed(false);
 
     // Initializes Controller Loop
-    ControllerInterface* controller = new ControllerInterface();
+    ControllerInterface *controller = new ControllerInterface();
     atomic<bool> running = true;
-    thread pollThread([&]() {
+    thread pollThread([&]()
+                      {
         while (running) {
             controller->runLoop();
-        }
-    });
+        } });
 
     // Initializes the outgoing server that sends data to the robot
     outgoingserver server_tx;
     // Creates a PwmMath object that does all of the thruster control math
-    PwmMath* math = new PwmMath();
+    PwmMath *math = new PwmMath();
     // Creates the PilotWindow object (the main window)
-    PilotWindow* pilot = new PilotWindow();
+    PilotWindow *pilot = new PilotWindow();
     pilot->show();
     // Re-wire quit now that the main window is visible.
     QObject::connect(&app, &QApplication::lastWindowClosed, &app, &QApplication::quit);
     QObject::connect(pilot, &PilotWindow::sigReconnect, &server_tx, &outgoingserver::startServer);
     QObject::connect(controller, &ControllerInterface::controllerAxisChanged, math, &PwmMath::incomingControllerData);
     QObject::connect(math, &PwmMath::outgoingPWMData, &server_tx, &outgoingserver::sendPwmInstructions);
-    QObject::connect(&app, &QCoreApplication::aboutToQuit, [&]() {
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, [&]()
+                     {
         running = false;
-        pollThread.join();
-    });
-    
+        pollThread.join(); });
+
     return app.exec();
 }

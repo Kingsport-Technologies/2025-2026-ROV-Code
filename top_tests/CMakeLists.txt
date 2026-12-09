@@ -19,3 +19,4 @@ add_qt_test(tst_pwmmath
         ${PROJECT_SOURCE_DIR}/src/pwmmath.cpp
         ${PROJECT_SOURCE_DIR}/include/pwmmath.hpp
 )
+target_link_libraries(tst_pwmmath PRIVATE SDL3::SDL3)

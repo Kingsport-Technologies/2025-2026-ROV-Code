@@ -1,4 +1,5 @@
 #include "pwmmath.hpp"
+#include <QtMath>
 using namespace std;
 
 // claw side of the robot is defined as the front of the robot
