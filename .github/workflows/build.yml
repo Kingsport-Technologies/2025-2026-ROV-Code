@@ -126,13 +126,52 @@ jobs:
 
       - name: Stage package
         run: |
-          $out = "dist/topend-windows-x64-${{ matrix.build_type }}"
+          $out = Join-Path $PWD "dist\topend-windows-x64-${{ matrix.build_type }}"
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item "$env:BUILD_DIR\topend.exe", "$env:BUILD_DIR\dummy_load.exe" $out
           # vcpkg copies the DLLs it provides (SDL3) next to the executables.
           Copy-Item "$env:BUILD_DIR\*.dll" $out -ErrorAction SilentlyContinue
           $mode = if ('${{ matrix.build_type }}' -eq 'Debug') { '--debug' } else { '--release' }
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" $mode --qmldir resources "$out\topend.exe"
+
+          # Bundle GStreamer: copy every DLL it needs (glib, gobject, gstreamer-1.0, ...)
+          # by following the import tables, starting from the exe.
+          $gstBin = Join-Path $env:GSTREAMER_ROOT 'bin'
+          function Copy-GstDeps($file) {
+            $names = & dumpbin /dependents $file |
+              Select-String -Pattern '^\s+(\S+\.dll)\s*$' |
+              ForEach-Object { $_.Matches[0].Groups[1].Value }
+            foreach ($n in $names) {
+              if (Test-Path (Join-Path $out $n)) { continue }
+              $src = Join-Path $gstBin $n
+              if (Test-Path $src) {
+                Copy-Item $src $out
+                Copy-GstDeps (Join-Path $out $n)
+              }
+            }
+          }
+          Copy-GstDeps "$out\topend.exe"
+          Copy-GstDeps "$out\dummy_load.exe"
+
+          # GStreamer plugins are loaded at run time, so they are not in any import table.
+          $plugins = Join-Path $out 'gst-plugins'
+          New-Item -ItemType Directory -Force $plugins | Out-Null
+          Copy-Item (Join-Path $env:GSTREAMER_ROOT 'lib\gstreamer-1.0\*.dll') $plugins
+          Get-ChildItem $plugins -Filter *.dll | ForEach-Object { Copy-GstDeps $_.FullName }
+
+          foreach ($required in 'gobject-2.0-0.dll', 'gstreamer-1.0-0.dll') {
+            if (-not (Test-Path (Join-Path $out $required))) { throw "$required was not bundled" }
+          }
+
+          # Launcher that points GStreamer at the bundled plugins.
+          Set-Content -Path (Join-Path $out 'run-topend.bat') -Encoding ascii -Value @(
+            '@echo off',
+            'set "GST_PLUGIN_PATH=%~dp0gst-plugins"',
+            'set "GST_PLUGIN_SYSTEM_PATH=%~dp0gst-plugins"',
+            'set "GST_REGISTRY_FORK=no"',
+            '"%~dp0topend.exe" %*'
+          )
+
           Compress-Archive -Path "$out\*" -DestinationPath "$out.zip"
 
       - name: Upload artifact
