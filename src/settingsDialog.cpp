@@ -5,7 +5,7 @@
 #include <QGroupBox>
 settingsDialog::settingsDialog(QWidget* parent)
 {
-    m_settings = new QSettings("KTech", "2526Dreamer");
+    m_settings = new QSettings("KTech", "Dreamer");
     buildUi();
 }
 void settingsDialog::buildUi()

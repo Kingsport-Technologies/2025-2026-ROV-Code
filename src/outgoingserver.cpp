@@ -67,7 +67,7 @@ void outgoingserver::startServer()
 {
     if (!connected)
     {
-        QSettings *settings = new QSettings("KTech", "2526Dreamer");
+        QSettings *settings = new QSettings("KTech", "Dreamer");
         start(settings->value("robot/ip").toString().toLocal8Bit().data(), settings->value("robot/port").toInt());
     }
 }
