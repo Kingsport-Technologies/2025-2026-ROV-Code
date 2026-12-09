@@ -9,11 +9,11 @@ class Server : public QObject
 {
     Q_OBJECT
 public:
-    explicit Server(int port, QObject *parent = nullptr) : QObject(parent)
+    explicit Server(QObject *parent = nullptr) : QObject(parent)
     {
-        m_port = port;
         connect(&m_server, &QTcpServer::newConnection, this, &Server::onNewConnection);
-        m_server.listen(QHostAddress::Any, port);
+        m_server.listen(QHostAddress::Any, 0);
+        qDebug() << "Server listening on port" << m_server.serverPort();
     }
 private slots:
     void onNewConnection()
@@ -39,12 +39,7 @@ private:
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
-    if (argc < 2)
-    {
-        qCritical() << "usage: dummy_load <port>";
-        return 1;
-    }
-    Server server(std::stoi(argv[1]));
+    Server server();
     return app.exec();
 }
 
